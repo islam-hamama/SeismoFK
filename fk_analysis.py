@@ -405,6 +405,9 @@ def fk_array(st, inv, freq_min, freq_max, win_length, overlap,
     case ``expected_bazi`` is NaN.  ``med_baz`` is a circular median, so
     detections either side of north do not average to south.
 
+    The requested time range is clipped to the common sample coverage after
+    trimming and resampling; fractional recording starts are preserved.
+
     Returns the same result dict as v1.2.0 (see keys in the return statement).
     """
     from pmcc import circular_median_deg   # pmcc imports this module
@@ -453,9 +456,17 @@ def fk_array(st, inv, freq_min, freq_max, win_length, overlap,
     a.filter('bandpass', freqmin=freq_min, freqmax=freq_max,
              corners=4, zerophase=True)
 
+    # Trimming rounds to sample times, which may be later than the requested
+    # start. ObsPy requires both bounds to lie inside every trace, including
+    # when a GUI start rounded to whole seconds precedes a fractional sample.
+    stime = max(stime, max(tr.stats.starttime for tr in a))
     actual_etime = min(tr.stats.endtime for tr in a)
-    if actual_etime < etime:
-        etime = actual_etime
+    etime = min(etime, actual_etime)
+    if stime >= etime:
+        raise ValueError(
+            "The selected traces have no common recording interval within "
+            "the requested time range. Choose overlapping waveform data."
+        )
 
     slm = max_slowness_skm
     out = array_processing(

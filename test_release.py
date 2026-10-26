@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from obspy import Stream, Trace, UTCDateTime
+from obspy import Stream, Trace, UTCDateTime, read, read_inventory
 from obspy.core.util import AttribDict
 from obspy.core.inventory import Channel, Inventory, Network, Station
 from obspy.core.inventory.response import Response
@@ -550,6 +550,45 @@ class ReleaseChecks(unittest.TestCase):
                 first = next(csv.DictReader(fh))
             self.assertEqual(first["time"][11:19], "00:00:02")  # 0 s + 5 s/2
             self.assertIn("semblance", first)
+
+    def test_fk_accepts_fractional_recording_and_trim_boundaries(self):
+        # The GUI submits whole seconds, but MiniSEED can start 1.2 ms later.
+        # A pick between samples can also cause trim to round forward.
+        with tempfile.TemporaryDirectory() as tmp:
+            waveform, xml = _write_array(Path(tmp), SQUARE_KM)
+            stream, inventory = read(str(waveform)), read_inventory(str(xml))
+            start = stream[0].stats.starttime
+            for index, trace in enumerate(stream):
+                trace.stats.sampling_rate = 100
+                trace.stats.starttime = start + 0.0012 + index * 0.0004
+            common_start = max(tr.stats.starttime for tr in stream)
+            common_end = min(tr.stats.endtime for tr in stream)
+            for offset in (0, 1.009, 1.03):
+                with self.subTest(start_offset=offset):
+                    result = fk_analysis.fk_array(
+                        stream, inventory, 0.5, 4, 1, 0.5,
+                        start + offset, 6, "fractional", None, None,
+                        slowness_step_skm=0.4, save_csv=False, verbose=False)
+                    times = pd.DatetimeIndex(result["time"])
+                    self.assertGreater(len(times), 0)
+                    self.assertGreaterEqual(times[0].timestamp(),
+                                            float(max(start + offset, common_start)) - 1e-6)
+                    self.assertLessEqual(times[-1].timestamp() + 1,
+                                         float(min(start + offset + 6, common_end)) + 1e-6)
+                    self.assertTrue(np.isfinite(result["beam_waveform"]).all())
+
+    def test_fk_rejects_recordings_without_a_shared_interval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            waveform, xml = _write_array(Path(tmp), SQUARE_KM)
+            stream, inventory = read(str(waveform)), read_inventory(str(xml))
+            start = stream[0].stats.starttime
+            stream[0].trim(endtime=start + 10)
+            stream[-1].trim(starttime=start + 20)
+            with self.assertRaisesRegex(ValueError, "common recording interval"):
+                fk_analysis.fk_array(
+                    stream, inventory, 0.5, 4, 5, 0.5,
+                    start, 30, "disjoint", None, None,
+                    save_csv=False, verbose=False)
 
     def test_min_coherence_gates_fk_windows(self):
         with tempfile.TemporaryDirectory() as tmp:
