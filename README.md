@@ -190,6 +190,31 @@ pip install .
 # Optional: pip install ".[parquet]" for Parquet archives
 ```
 
+### Run `seismofk` from any terminal (macOS / Linux)
+
+`pip install` puts the `seismofk` (GUI) and `seismofk-cli` (batch) commands
+inside the virtual environment, so they only work while it is activated. To
+type `seismofk` from any folder without activating it, link the commands into
+a directory on your `PATH`. Run this from the repository root:
+
+```bash
+mkdir -p ~/.local/bin
+ln -sf "$PWD/.venv/bin/seismofk"     ~/.local/bin/seismofk
+ln -sf "$PWD/.venv/bin/seismofk-cli" ~/.local/bin/seismofk-cli
+```
+
+If `~/.local/bin` is not already on your `PATH`, add
+`export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` (or `~/.bashrc` /
+`~/.bash_profile`) and open a new terminal. Then `seismofk` opens the GUI and
+`seismofk-cli --help` lists the batch options.
+
+- Install with `pip install -e .` (editable) if you want code changes in the
+  checkout to apply without reinstalling.
+- The GUI writes its output files to the folder you launch it from.
+- The links point into `.venv`: if you move the repository or recreate the
+  virtual environment, run the two `ln -sf` commands again.
+- To remove them: `rm ~/.local/bin/seismofk ~/.local/bin/seismofk-cli`.
+
 ---
 
 ## Running SeismoFK
